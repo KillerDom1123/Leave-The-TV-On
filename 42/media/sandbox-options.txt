@@ -1,0 +1,7 @@
+VERSION = 1,
+
+option LeaveTheTVOn.UseNearbyStorage
+{
+    type = boolean, default = true,
+    page = LeaveTheTVOn, translation = LeaveTheTVOn_UseNearbyStorage,
+}

@@ -5,12 +5,30 @@
 -- with the volume: 5 squares at volume 0, 15 to 20 at full volume for the
 -- vanilla televisions.
 --
--- One setting controls this:
+-- Two settings control this:
 --
 --   "Auto-play tape" tick box in the television window (per television,
 --   on by default; added in client/LeaveTheTVOn_UI.lua).
---     Off: this mod never touches the television.
+--     Off: this mod never touches the television. Nothing is played and no
+--          tapes are moved, whatever the sandbox option says.
 --     On:  the television plays, and replays, the tape that is in it.
+--
+--   "Take tapes from nearby storage" sandbox option (whole world, on by
+--   default).
+--     Only affects televisions with the tick box on.
+--     Off: storage is never touched.
+--     On:  a television that is not playing swaps its tape for the next
+--          one from the closest container that holds a tape, then plays
+--          that. Its own square and the eight squares around it are
+--          searched. If no container there holds a tape, it replays the
+--          tape that is in it.
+--     This is a sandbox option rather than a mod option (Options > Mods)
+--     because a television and its storage are shared by everyone on a
+--     server, so the setting has to be one value for the whole world. Mod
+--     options are stored per player on the client and a dedicated server
+--     cannot read them. Driving this from them would mean players disagreeing
+--     about what the same television does, and only some of them getting the
+--     boredom relief and skill gains from the tapes it plays.
 --
 -- The check runs on a timer because the game has no event for a tape
 -- finishing. It does not search the map: the game keeps a list of every
@@ -34,6 +52,10 @@
 
 LeaveTheTVOn = LeaveTheTVOn or {}
 
+--- How far from a television to look for storage, in squares. 1 covers the
+--- television's own square and the eight around it.
+LeaveTheTVOn.StorageRadius = 1
+
 --- Mod data key for a television's "Auto-play tape" tick box: `true` when
 --- the box is unticked, `nil` when it is ticked or has never been changed.
 LeaveTheTVOn.DisabledKey = "LeaveTheTVOn_Disabled"
@@ -48,6 +70,12 @@ local WIND_DOWN_MS = isServer() and 3000 or 0
 --- been unloaded drop out of it.
 ---@type table<IsoTelevision, number>
 local idleSince = {}
+
+--- Whether the "Take tapes from nearby storage" sandbox option is on.
+---@return boolean
+local function usesNearbyStorage()
+    return SandboxVars.LeaveTheTVOn ~= nil and SandboxVars.LeaveTheTVOn.UseNearbyStorage == true
+end
 
 --- Whether the device is a television this mod may start a tape in: its
 --- "Auto-play tape" box is ticked, it is switched on, and it is neither
@@ -97,10 +125,112 @@ local function isAnyPlayerInRange(television, players)
     return false
 end
 
---- Starts the tape in a television that is not playing one. Does nothing if
---- the television is empty.
+--- Predicate for ItemContainer:getFirstEvalArg().
+---@param item InventoryItem
+---@param mediaType integer
+---@return boolean
+local function isTapeOfType(item, mediaType)
+    return item:isRecordedMedia() and item:getMediaType() == mediaType
+end
+
+--- Finds the first tape of the given media type in the containers on a square.
+---@param square IsoGridSquare
+---@param mediaType integer
+---@return InventoryItem|nil tape
+---@return ItemContainer|nil container the container the tape is in
+local function findTapeOnSquare(square, mediaType)
+    local objects = square:getObjects()
+    for i = 0, objects:size() - 1 do
+        local object = objects:get(i)
+        -- One object can have several containers, such as a fridge and its freezer.
+        for c = 0, object:getContainerCount() - 1 do
+            local container = object:getContainerByIndex(c)
+            local tape = container:getFirstEvalArg(isTapeOfType, mediaType)
+            if tape then
+                return tape, container
+            end
+        end
+    end
+    return nil, nil
+end
+
+--- Lists the squares to search for storage, as offsets from the television,
+--- closest first: its own square, the four sharing an edge with it, then the
+--- four corners. Squares at the same distance are ordered by x, then y, so
+--- the order is always the same.
+---@param radius integer
+---@return { x: integer, y: integer }[]
+local function getOffsetsByDistance(radius)
+    local offsets = {}
+    for x = -radius, radius do
+        for y = -radius, radius do
+            table.insert(offsets, { x = x, y = y })
+        end
+    end
+    table.sort(offsets, function(a, b)
+        local distanceA = a.x * a.x + a.y * a.y
+        local distanceB = b.x * b.x + b.y * b.y
+        if distanceA ~= distanceB then
+            return distanceA < distanceB
+        end
+        if a.x ~= b.x then
+            return a.x < b.x
+        end
+        return a.y < b.y
+    end)
+    return offsets
+end
+
+local STORAGE_OFFSETS = getOffsetsByDistance(LeaveTheTVOn.StorageRadius)
+
+--- Finds a tape the television can play in the closest container that holds
+--- one. If two containers are equally close, the same one is used every time.
+---@param television IsoTelevision
+---@return InventoryItem|nil tape
+---@return ItemContainer|nil container the container the tape is in
+local function findTapeInStorage(television)
+    local square = television:getSquare()
+    if not square then
+        return nil, nil
+    end
+    local mediaType = television:getDeviceData():getMediaType()
+    for _, offset in ipairs(STORAGE_OFFSETS) do
+        local nearby = getCell():getGridSquare(square:getX() + offset.x, square:getY() + offset.y, square:getZ())
+        if nearby then
+            local tape, container = findTapeOnSquare(nearby, mediaType)
+            if tape then
+                return tape, container
+            end
+        end
+    end
+    return nil, nil
+end
+
+--- Loads the next tape from storage. The tape already in the television goes
+--- to the end of the container the new one came from, which is what makes
+--- repeated swaps play every tape in that container in turn. Does nothing if
+--- findTapeInStorage() finds no tape.
+---@param television IsoTelevision
+local function swapTape(television)
+    local tape, container = findTapeInStorage(television)
+    if not tape then
+        return
+    end
+    local deviceData = television:getDeviceData()
+    if deviceData:hasMedia() then
+        deviceData:removeMediaItem(container)
+    end
+    deviceData:addMediaItem(tape)
+end
+
+--- Starts a tape in a television that is not playing one. With the sandbox
+--- option on, first swaps in the next tape from storage. Does nothing if the
+--- television ends up with no tape.
 ---@param television IsoTelevision
 local function playNextTape(television)
+    if usesNearbyStorage() then
+        swapTape(television)
+    end
     local deviceData = television:getDeviceData()
     if deviceData:hasMedia() then
         deviceData:StartPlayMedia()

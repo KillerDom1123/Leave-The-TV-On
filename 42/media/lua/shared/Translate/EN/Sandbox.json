@@ -1,0 +1,5 @@
+{
+    "Sandbox_LeaveTheTVOn": "Leave the TV On",
+    "Sandbox_LeaveTheTVOn_UseNearbyStorage": "Take tapes from nearby storage",
+    "Sandbox_LeaveTheTVOn_UseNearbyStorage_tooltip": "On: each time a television auto-plays, it swaps its tape for the next one from a container on its own square or the eight squares around it.<br>Off: televisions only play the tape already in them.<br>Has no effect on a television whose \"Auto-play tape\" box is unticked."
+}
