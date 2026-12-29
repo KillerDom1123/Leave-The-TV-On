@@ -5,6 +5,13 @@
 -- with the volume: 5 squares at volume 0, 15 to 20 at full volume for the
 -- vanilla televisions.
 --
+-- One setting controls this:
+--
+--   "Auto-play tape" tick box in the television window (per television,
+--   on by default; added in client/LeaveTheTVOn_UI.lua).
+--     Off: this mod never touches the television.
+--     On:  the television plays, and replays, the tape that is in it.
+--
 -- The check runs on a timer because the game has no event for a tape
 -- finishing. It does not search the map: the game keeps a list of every
 -- loaded radio and television, and the check walks that list.
@@ -27,6 +34,10 @@
 
 LeaveTheTVOn = LeaveTheTVOn or {}
 
+--- Mod data key for a television's "Auto-play tape" tick box: `true` when
+--- the box is unticked, `nil` when it is ticked or has never been changed.
+LeaveTheTVOn.DisabledKey = "LeaveTheTVOn_Disabled"
+
 --- How long a television must have been idle before a server starts a tape in
 --- it, in real milliseconds. See the file header. 3000 is the game's 2.5-second
 --- wind-down plus a margin.
@@ -38,13 +49,17 @@ local WIND_DOWN_MS = isServer() and 3000 or 0
 ---@type table<IsoTelevision, number>
 local idleSince = {}
 
---- Whether the device is a television this mod may start a tape in: it is
---- switched on, and is neither playing a tape nor receiving a broadcast.
+--- Whether the device is a television this mod may start a tape in: its
+--- "Auto-play tape" box is ticked, it is switched on, and it is neither
+--- playing a tape nor receiving a broadcast.
 ---@param device WaveSignalDevice
 ---@return boolean
 local function isIdleAutoPlayTelevision(device)
     -- IsoTelevision is the game's class for a television placed in the world.
     if not instanceof(device, "IsoTelevision") then
+        return false
+    end
+    if device:getModData()[LeaveTheTVOn.DisabledKey] then
         return false
     end
     local deviceData = device:getDeviceData()
@@ -143,4 +158,30 @@ function LeaveTheTVOn.CheckTelevisions()
     idleSince = stillIdle
 end
 
+--- OnClientCommand handler for "setEnabled", sent when a player changes the
+--- "Auto-play tape" tick box. Stores the new state in the television's mod
+--- data and, on a server, sends it to all clients.
+---@param module string
+---@param command string
+---@param player IsoPlayer
+---@param args { x: integer, y: integer, z: integer, index: integer, enabled: boolean }
+function LeaveTheTVOn.OnClientCommand(module, command, player, args)
+    if module ~= "LeaveTheTVOn" or command ~= "setEnabled" or not args then
+        return
+    end
+    local square = getCell():getGridSquare(args.x, args.y, args.z)
+    if not square or not args.index or args.index < 0 or args.index >= square:getObjects():size() then
+        return
+    end
+    local object = square:getObjects():get(args.index)
+    if not instanceof(object, "IsoTelevision") then
+        return
+    end
+    object:getModData()[LeaveTheTVOn.DisabledKey] = (not args.enabled) or nil
+    if isServer() then
+        object:transmitModData()
+    end
+end
+
 Events.EveryOneMinute.Add(LeaveTheTVOn.CheckTelevisions)
+Events.OnClientCommand.Add(LeaveTheTVOn.OnClientCommand)
