@@ -1,3 +1,6 @@
 name=Leave the TV On
 id=LeaveTheTVOn
+modversion=1.0.0
+author=KillerDom1123
+description=Inspired by "Auto Play VHS" (Workshop 3168386448). A television that is switched on and is not playing a tape or showing a broadcast starts its tape by itself when a player is within its volume range. With the sandbox option "Take tapes from nearby storage" on, it also plays the tapes in containers next to it, one after another. Each television has an "Auto-play tape" tick box to turn this off for that television.
 poster=poster.png
