@@ -9,12 +9,34 @@
 -- finishing. It does not search the map: the game keeps a list of every
 -- loaded radio and television, and the check walks that list.
 --
+-- On a server, a television must have been idle for WIND_DOWN_MS before it is
+-- started. When a tape stops, the game runs a 2.5-second wind-down on the
+-- television and then marks it as not playing. ("Wind-down" is this mod's
+-- name for it. The game does not document it; it is the isStoppingMedia flag
+-- and stopMediaCounter timer in the Java class DeviceData, set in
+-- postPlayingMedia() and counted down in updateMediaPlaying().) On a server
+-- the television already reports "not playing" during the wind-down, and a
+-- tape started in that time is cut off when the wind-down ends. In
+-- single-player the television reports "playing" until the wind-down is
+-- over, so no wait is needed.
+--
 -- In multiplayer only the server does this; the DeviceData calls sync the
 -- result to clients.
 --
 -- Inspired by "Auto Play VHS" (Workshop 3168386448).
 
 LeaveTheTVOn = LeaveTheTVOn or {}
+
+--- How long a television must have been idle before a server starts a tape in
+--- it, in real milliseconds. See the file header. 3000 is the game's 2.5-second
+--- wind-down plus a margin.
+local WIND_DOWN_MS = isServer() and 3000 or 0
+
+--- When each idle television was first seen idle, as a getTimestampMs() value.
+--- Rebuilt on every check, so televisions that have started playing or have
+--- been unloaded drop out of it.
+---@type table<IsoTelevision, number>
+local idleSince = {}
 
 --- Whether the device is a television this mod may start a tape in: it is
 --- switched on, and is neither playing a tape nor receiving a broadcast.
@@ -103,14 +125,22 @@ function LeaveTheTVOn.CheckTelevisions()
         return
     end
     local players = getLivingPlayers()
+    local now = getTimestampMs()
+    local stillIdle = {}
     -- Every radio and television in the loaded part of the world.
     local devices = radio:getDevices()
     for i = 0, devices:size() - 1 do
         local device = devices:get(i)
-        if isIdleAutoPlayTelevision(device) and isAnyPlayerInRange(device, players) then
-            playNextTape(device)
+        if isIdleAutoPlayTelevision(device) then
+            local since = idleSince[device] or now
+            if now - since >= WIND_DOWN_MS and isAnyPlayerInRange(device, players) then
+                playNextTape(device)
+            else
+                stillIdle[device] = since
+            end
         end
     end
+    idleSince = stillIdle
 end
 
 Events.EveryOneMinute.Add(LeaveTheTVOn.CheckTelevisions)
