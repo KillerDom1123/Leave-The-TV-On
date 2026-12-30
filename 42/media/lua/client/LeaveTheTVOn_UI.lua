@@ -1,5 +1,5 @@
 -- Adds an "Auto-play tape" tick box to the Media section of the television
--- window. The box is ticked by default. While it is unticked, this mod
+-- window. The box is unticked by default. While it is unticked, this mod
 -- neither plays nor swaps tapes in that television. Whether tapes are taken
 -- from nearby storage is a separate, world-wide sandbox option; see
 -- server/LeaveTheTVOn.lua for how the two combine.
@@ -11,7 +11,7 @@
 require "RadioCom/RadioWindowModules/RWMMedia"
 
 local UI_BORDER_SPACING = 10
-local DISABLED_KEY = "LeaveTheTVOn_Disabled" -- must match LeaveTheTVOn.DisabledKey
+local ENABLED_KEY = "LeaveTheTVOn_Enabled" -- must match LeaveTheTVOn.EnabledKey
 local LABEL = "Auto-play tape"
 local TOOLTIP = "Ticked: this television starts its tape by itself when a player is in range. Unticked: it only plays when someone presses Play."
 
@@ -35,7 +35,6 @@ function RWMMedia:createChildren()
     tickBox:addOption(LABEL)
     tickBox:setWidthToFit()
     tickBox.tooltip = TOOLTIP
-    tickBox:setSelected(1, true)
     tickBox:setVisible(false)
     self:addChild(tickBox)
     self.autoPlayTickBox = tickBox
@@ -59,7 +58,7 @@ function RWMMedia:update()
     if self.autoPlayTickBox and self.device and isTelevision(self) then
         -- Read every frame, so the box follows the mod data when another
         -- player changes it.
-        self.autoPlayTickBox:setSelected(1, not self.device:getModData()[DISABLED_KEY])
+        self.autoPlayTickBox:setSelected(1, self.device:getModData()[ENABLED_KEY] == true)
     end
 end
 
@@ -76,7 +75,7 @@ function RWMMedia:onAutoPlayTicked(index, selected)
     end
     -- update() sets the box from the mod data every frame, so write it here
     -- too or the box jumps back until the server's copy arrives.
-    self.device:getModData()[DISABLED_KEY] = (not selected) or nil
+    self.device:getModData()[ENABLED_KEY] = selected or nil
     sendClientCommand(self.player, "LeaveTheTVOn", "setEnabled", {
         x = square:getX(),
         y = square:getY(),

@@ -8,10 +8,14 @@
 -- Two settings control this:
 --
 --   "Auto-play tape" tick box in the television window (per television,
---   on by default; added in client/LeaveTheTVOn_UI.lua).
+--   off by default; added in client/LeaveTheTVOn_UI.lua).
 --     Off: this mod never touches the television. Nothing is played and no
 --          tapes are moved, whatever the sandbox option says.
 --     On:  the television plays, and replays, the tape that is in it.
+--     It is off by default because about a third of the televisions placed
+--     in the world start switched on, and zombies hear the tapes they play.
+--     On by default, a television in a house the player is only searching
+--     could take a tape from the shelf, start it and draw zombies.
 --
 --   "Take tapes from nearby storage" sandbox option (whole world, on by
 --   default).
@@ -57,8 +61,8 @@ LeaveTheTVOn = LeaveTheTVOn or {}
 LeaveTheTVOn.StorageRadius = 1
 
 --- Mod data key for a television's "Auto-play tape" tick box: `true` when
---- the box is unticked, `nil` when it is ticked or has never been changed.
-LeaveTheTVOn.DisabledKey = "LeaveTheTVOn_Disabled"
+--- the box is ticked, `nil` when it is unticked or has never been changed.
+LeaveTheTVOn.EnabledKey = "LeaveTheTVOn_Enabled"
 
 --- How long a television must have been idle before a server starts a tape in
 --- it, in real milliseconds. See the file header. 3000 is the game's 2.5-second
@@ -87,7 +91,7 @@ local function isIdleAutoPlayTelevision(device)
     if not instanceof(device, "IsoTelevision") then
         return false
     end
-    if device:getModData()[LeaveTheTVOn.DisabledKey] then
+    if not device:getModData()[LeaveTheTVOn.EnabledKey] then
         return false
     end
     local deviceData = device:getDeviceData()
@@ -307,7 +311,7 @@ function LeaveTheTVOn.OnClientCommand(module, command, player, args)
     if not instanceof(object, "IsoTelevision") then
         return
     end
-    object:getModData()[LeaveTheTVOn.DisabledKey] = (not args.enabled) or nil
+    object:getModData()[LeaveTheTVOn.EnabledKey] = args.enabled or nil
     if isServer() then
         object:transmitModData()
     end
